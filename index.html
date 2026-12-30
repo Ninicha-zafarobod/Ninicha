@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="tg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Нинича — либоси кӯдакона</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<style>
+:root{color-scheme:light dark;--bg:#f3f8ff;--card:#fff;--ink:#1d2a5b;--line:#d5e0f5;--boy:#2f7cf6;--girl:#ef4f8f;--sun:#ffcc33;--a:var(--boy)}
+@media(prefers-color-scheme:dark){:root{--bg:#121830;--card:#1c2444;--ink:#eef2ff;--line:#344070}}
+*{box-sizing:border-box}
+body{margin:0;font:16px system-ui,sans-serif;background:linear-gradient(#cfeaff,#f4fbff) fixed;color:var(--ink)}
+header{background:linear-gradient(120deg,#8fd0ff,#cdeaff);color:#10233a;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;border-radius:0 0 36px 36px;box-shadow:0 6px 0 #5ab4f0}
+h1{margin:0;font:800 38px "Comic Sans MS","Trebuchet MS",system-ui;color:#14619c}
+h2{font-size:20px}
+main{max-width:720px;margin:auto;padding:14px 14px 90px}
+button,input,select,textarea{font:inherit;color:inherit;border:2px solid var(--line);background:var(--card);border-radius:20px;padding:10px}
+input,select,textarea{width:100%;margin:4px 0 10px}
+button{cursor:pointer;font-weight:700;transition:transform .1s}
+button:active{transform:scale(.96)}
+.main{background:var(--a);border-color:var(--a);color:#fff;width:100%;padding:14px;box-shadow:0 4px 0 #0003}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big{padding:8px;font-size:20px;color:#fff;border:0;border-radius:28px}
+.boy{background:var(--boy)}.girl{background:var(--girl)}.big.off{opacity:.45}
+.card{background:var(--card);border-radius:28px;padding:12px;margin:12px 0;border:2px solid var(--line);box-shadow:0 6px 0 var(--line)}
+.pics{display:flex;gap:8px;overflow-x:auto}
+.pics img{height:220px;border-radius:20px;cursor:zoom-in}
+.proof{max-width:100%;border-radius:12px}
+nav{position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px;background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 -3px 14px #0002}
+nav[hidden]{display:none}
+nav .on{background:var(--ink);color:var(--bg)}
+#zoom{position:fixed;inset:0;background:#000d;display:none;place-items:center;z-index:9}
+#zoom img{max-width:96%;max-height:96%}
+.hi{text-align:center}
+.hi svg{width:170px}
+.item{padding:8px;margin:0 0 4px;text-align:center;cursor:pointer}
+.item img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:18px;display:block;margin-bottom:6px}
+@media(prefers-color-scheme:dark){body{background:#10233a}header{color:#10233a}}
+</style>
+</head>
+
+<body>
+<header id="banner">
+<h1>Нинича 🧸</h1>
+<b>Либоси кӯдакона</b>
+</header>
+
+<main id="app">Боргирӣ…</main>
+
+<nav hidden>
+<button data-t="shop">👕 Либосҳо</button>
+<button data-t="cart">🛒 Фармоиш (<span id="n">0</span>)</button>
+</nav>
+
+<div id="zoom" onclick="this.style.display='none'"><img alt=""></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<script>
+const firebaseConfig={
+ apiKey:"AIzaSyDeHm7gNERdqBTsH_x7OCsa9G2hGwMVVvE",
+ authDomain:"shop-tj.firebaseapp.com",
+ projectId:"shop-tj",
+ storageBucket:"shop-tj.firebasestorage.app",
+ messagingSenderId:"770377857433",
+ appId:"1:770377857433:web:afa23549b86f3799db3b08"
+};
+
+const SELLER_NAME="",PHONE="+992928908359",LOGIN="ninicha",PASSWORD="123456";
+const COURIER_LOGIN="dostavka",COURIER_PASSWORD="123456";
+
+const save=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+const payPhone=()=>info.phone||PHONE;
+const payName=()=>info.name?info.name+" "+(info.last||""):SELLER_NAME;
+
+const BANKS=["Алиф Бонк","Душанбе Сити","Бонки Эсхата","Амонатбонк","Спитамен Бонк","Ориёнбонк","Коммерсбонки Тоҷикистон","Тавҳидбонк","Бонки Арванд","Ҳумо","ИМОН","Корти Миллӣ","Visa","Mastercard","Дигар бонк"];
+
+let products=[],orders=[],cart=[],tab="shop",gender="girl",admin=false,db,editId=null,sub="orders",openId=null,orderId=null,unsubOrders,mine=[],q="",role="buyer",me=null,editMe=false,token="",info={};
+
+const live={};
+const orderMaps={};
+let courierWatchId=null;
+
+try{mine=JSON.parse(localStorage.ninichaOrders||"[]")}catch(e){}
+try{me=JSON.parse(localStorage.ninichaMe||"null")}catch(e){}
+
+function alert(m){
+ let t=$("#msg");
+ if(!t){
+  t=document.body.appendChild(document.createElement("div"));
+  t.id="msg";
+  t.style.cssText="position:fixed;top:10px;left:10px;right:10px;z-index:20;padding:14px;border-radius:18px;background:#1d2a5b;color:#fff;font-weight:700";
+  t.onclick=()=>t.hidden=true;
+ }
+ t.textContent=m;t.hidden=false;
+ clearTimeout(t.timer);
+ t.timer=setTimeout(()=>t.hidden=true,8000);
+}
+
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const img=(s,c="")=>/^data:image\//.test(s)?`<img class="${c}" src="${esc(s)}" alt="сурат" onclick="zoom(this.src)">`:"";
+const $=s=>document.querySelector(s);
+
+function zoom(s){$("#zoom img").src=s;$("#zoom").style.display="grid"}
+const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join("");
+const list=s=>s.split(",").map(x=>x.trim()).filter(Boolean);
+
+const api={
+ add(col,d){
+  if(!db)return Promise.reject(Error("Интернет нест. Саҳифаро аз нав кушоед"));
+  return Promise.race([
+   db.collection(col).add(d),
+   new Promise((_,no)=>setTimeout(()=>no(Error("Ҷавоб нест. Интернет ва Firestore-ро санҷед")),30000))
+  ]);
+ },
+ del(col,id){return db.collection(col).doc(id).delete().catch(fail)}
+};
+
+const fail=x=>alert(x.code==="permission-denied"?"Firebase иҷозат намедиҳад: қоидаҳои Firestore-ро санҷед":"Хатогии Firebase: "+x.message);
+const snap=s=>s.docs.map(d=>({...d.data(),id:d.id}));
+
+function shrink(file,max){
+ return new Promise((ok,no)=>{
+  const i=new Image(),u=URL.createObjectURL(file);
+  i.onload=()=>{
+   const k=Math.min(1,max/Math.max(i.width,i.height));
+   const c=document.createElement("canvas");
+   c.width=i.width*k;c.height=i.height*k;
+   const x=c.getContext("2d");
+   x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
+   x.drawImage(i,0,0,c.width,c.height);
+   URL.revokeObjectURL(u);
+   ok(c.toDataURL("image/jpeg",.65));
+  };
+  i.onerror=()=>no(Error("Сурат кушода нашуд"));
+  i.src=u;
+ });
+}
+
+// GPS
+function getGPS(){
+ return new Promise((resolve,reject)=>{
+  if(!navigator.geolocation)return reject(Error("GPS дастгирӣ намешавад"));
+  navigator.geolocation.getCurrentPosition(
+   p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude}),
+   ()=>reject(Error("GPS-ро фаъол кунед ва иҷозати ҷойгиршавиро диҳед")),
+   {enableHighAccuracy:true,timeout:30000,maximumAge:0}
+  );
+ });
+}
+
+// Расми кӯдак
+function baby(girl){
+ const c=girl?"#ef4f8f":"#2f7cf6";
+ return `<svg viewBox="0 0 120 140" aria-hidden="true">
+ <ellipse cx="44" cy="128" rx="13" ry="8" fill="${c}"/>
+ <ellipse cx="76" cy="128" rx="13" ry="8" fill="${c}"/>
+ <path d="M42 76L18 96M78 76l24 20" stroke="#ffd2b0" stroke-width="12" stroke-linecap="round"/>
+ ${girl?`<path d="M42 72h36l18 52q-36 12-72 0z" fill="${c}"/>`:`<path d="M38 72h44l4 52H66l-6-16-6 16H34z" fill="${c}"/>`}
+ <circle cx="60" cy="98" r="4" fill="#ffcc33"/>
+ <circle cx="60" cy="112" r="4" fill="#ffcc33"/>
+ <circle cx="60" cy="46" r="32" fill="#ffd9bb"/>
+ <path d="M29 42Q30 12 60 13t31 29Q76 24 60 30T29 42" fill="#7a4a2b"/>
+ <circle cx="48" cy="48" r="4" fill="#3a2618"/>
+ <circle cx="72" cy="48" r="4" fill="#3a2618"/>
+ <circle cx="41" cy="58" r="5" fill="#ff9d9d"/>
+ <circle cx="79" cy="58" r="5" fill="#ff9d9d"/>
+ <path d="M51 61q9 9 18 0" fill="none" stroke="#a8432f" stroke-width="3" stroke-linecap="round"/>
+ ${girl?`<path d="M60 16L42 6v20zM60 16L78 6v20z" fill="${c}"/><circle cx="60" cy="16" r="6" fill="#ffcc33"/>`:`<path d="M32 26Q38 2 62 6t27 22z" fill="${c}"/><circle cx="60" cy="7" r="6" fill="#ffcc33"/>`}
+ </svg>`;
+}
+
+const hi=(t,g)=>`<div class="card hi">${baby(g??gender==="girl")}<h2>${t}</h2></div>`;
+
+function render(){
+ $("#n").textContent=cart.reduce((s,i)=>s+i.qty,0);
+ document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===tab));
+ document.documentElement.style.setProperty("--a",gender==="girl"?"var(--girl)":"var(--boy)");
+ $("nav").hidden=!(me&&!editMe);
+ if(!me||editMe)return profile();
+ ({shop,cart:checkout})[tab]();
+}
+
+function buyerLogout(){
+ me=null;editMe=false;cart=[];save("ninichaMe","");tab="shop";render();scrollTo(0,0);
+}
+
+function profile(){
+ const v=k=>esc(me?.[k]||"");
+ $("#app").innerHTML=`<button onclick="editMe=false;render()">← Бозгашт</button>
+ <form class="card" id="reg" onsubmit="saveMe(event)">
+ <h2>${me?"Маълумоти ман":"Худро муаррифӣ кунед"}</h2>
+ <label>Ном<input name="first" required maxlength="50" value="${v("first")}"></label>
+ <label>Фамилия<input name="last" required maxlength="50" value="${v("last")}"></label>
+ <label>Телефон<input name="phone" type="tel" required maxlength="20" value="${v("phone")}"></label>
+ <label>Суроғаи пурра<textarea name="address" required maxlength="300">${v("address")}</textarea></label>
+ <label>Рақами хона<input name="house" required maxlength="20" value="${v("house")}"></label>
+ <button class="main">${me?"Нигоҳ доштан":"Даромадан"}</button>
+ </form>`;
+}
+
+function saveMe(e){
+ e.preventDefault();
+ const d=Object.fromEntries(new FormData(e.target));
+ for(const k in d){d[k]=d[k].trim();if(!d[k])return alert("Ҳамаи майдонҳоро пур кунед")}
+ me=d;save("ninichaMe",JSON.stringify(me));editMe=false;render();scrollTo(0,0);
+}
+
+const myCard=()=>`<div class="card">
+ <b>👤 ${esc(me.first)} ${esc(me.last)}</b>
+ <p>📞 ${esc(me.phone)}<br>📍 ${esc(me.address)}, хона ${esc(me.house)}</p>
+ <button type="button" onclick="editMe=true;render();scrollTo(0,0)">Иваз кардан</button>
+ <button type="button" onclick="buyerLogout()">Баромадан</button>
+ </div>`;
+
+const pname=p=>p.name||"Либос";
+const norm=s=>String(s??"").toLocaleLowerCase("ru").replace(/ӣ/g,"и").replace(/ӯ/g,"у").replace(/қ/g,"к").replace(/ғ/g,"г").replace(/ҳ/g,"х").replace(/ҷ/g,"ч").replace(/ё/g,"е").trim();
+
+function shop(){
+ const o=products.find(x=>x.id===openId);
+ if(o)return detail(o);
+ $("#app").innerHTML=`<input id="q" type="search" placeholder="🔍 Ҷустуҷӯ аз рӯи ном" value="${esc(q)}" oninput="q=this.value;drawList()">
+ <div class="two" style="margin-bottom:8px">
+ <button class="big boy ${gender==="boy"?"":"off"}" onclick="gender='boy';q='';render()">${baby(false)}Писарона</button>
+ <button class="big girl ${gender==="girl"?"":"off"}" onclick="gender='girl';q='';render()">${baby(true)}Духтарона</button>
+ </div><div id="list"></div>`;
+ drawList();
+}
+
+function drawList(){
+ const s=norm(q),l=products.filter(p=>s?norm(p.name).includes(s):p.gender===gender);
+ $("#list").innerHTML=l.length?`<div class="two">${l.map(p=>`<div class="card item" role="button" tabindex="0" onclick="openItem('${esc(p.id)}')">${/^data:image\//.test(p.photos[0])?`<img src="${esc(p.photos[0])}" alt="либос">`:""}<b>${esc(pname(p))}</b><br><b>${+p.price} сомонӣ</b></div>`).join("")}</div>`:hi(s?"Чунин либос ёфт нашуд":"Ба наздикӣ либосҳои нав мешаванд");
+}
+
+function openItem(id){openId=id;render();scrollTo(0,0)}
+
+function detail(p){
+ $("#app").innerHTML=`<button onclick="openId=null;render()">← Бозгашт</button>
+ <form class="card" onsubmit="buy(event,'${esc(p.id)}')">
+ <div class="pics">${p.photos.map(x=>img(x)).join("")}</div>
+ <h2>${esc(pname(p))}</h2><h2>${+p.price} сомонӣ</h2>
+ <p>${p.gender==="boy"?"Писарона":"Духтарона"}<br>Андозаҳо: ${esc(p.sizes.join(", "))}<br>Рангҳо: ${esc(p.colors.join(", "))}</p>
+ <div class="two">
+ <label>Андоза<select name="size">${opts(p.sizes)}</select></label>
+ <label>Ранг<select name="color">${opts(p.colors)}</select></label>
+ </div>
+ <label>Чанд дона<input name="qty" type="number" min="1" max="50" value="1" required></label>
+ <button class="main">Ба фармоиш илова кардан</button>
+ </form>`;
+}
+
+function buy(e,id){
+ e.preventDefault();
+ const p=products.find(x=>x.id===id),f=e.target;
+ cart.push({name:pname(p),price:+p.price,gender:p.gender,size:f.size.value,color:f.color.value,qty:+f.qty.value,photo:p.photos[0]||""});
+ render();alert("Илова шуд ✓");
+}
+
+const total=c=>c.reduce((s,i)=>s+i.price*i.qty,0);
+const lines=c=>c.map(i=>`<p>${esc(i.name)} (${i.gender==="boy"?"писарона":"духтарона"}), андоза ${esc(i.size)}, ранг ${esc(i.color)} — ${+i.qty} × ${+i.price} с.</p>`).join("");
+const day=t=>new Date(t).toLocaleDateString("ru-RU");
+const clock=t=>new Date(t).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
+
+function watch(m){
+ db.collection("orders").doc(m.id).onSnapshot(d=>{
+  if(d.exists)live[m.id]=d.data();
+  else if(!d.metadata?.fromCache)live[m.id]=null;
+  refresh();
+ },fail);
+}
+
+function myOrders(){
+ return mine.length?`<h2>Фармоишҳои ман</h2>`+mine.map(m=>{
+  const o=live[m.id];
+  return `<div class="card">
+   <b>📅 ${day(m.time)}, ${clock(m.time)}</b>
+   ${lines(m.items)}
+   <p><b>${+m.total} сомонӣ</b></p>
+   ${verdict(o)?`<p><b>${verdict(o)}</b></p>`:""}
+   ${o?.check==="bad"?`<label>Чеки дурустро интихоб кунед<input type="file" accept="image/*" onchange="resend(this,'${esc(m.id)}')"></label>`:""}
+   <p>📍 Ҳолат: <b>${esc(o?.place||(o?.sent?"Ба доставщик супорида шуд":"Фиристода шуд"))}</b></p>
+   ${o?.courierArrived?`<p>🚚 Доставщик: <b>Расид ✓</b></p>`:`${o?.sent?`<p>🚚 Доставщик ҳоло расиданро тасдиқ накардааст.</p>`:""}`}
+   ${o?.buyerArrived?`<p>🏠 Шумо: <b>Расид ✓</b></p>`:""}
+   ${o?.sent&&!o?.buyerArrived&&!o?.completed&&o?.courierArrived?`<button class="main" onclick="buyerArrived('${esc(m.id)}')">🏠 Расид — фармоишро гирифтам</button>`:""}
+   ${o?.sent&&!o?.buyerArrived&&!o?.completed&&!o?.courierArrived?`<p>Пас аз расидани доставщик тугмаи «Расид» пайдо мешавад.</p>`:""}
+   ${o?.completed?`<p><b>✅ Фармоиш аз тарафи фурӯшанда иҷро шуд.</b></p><button class="main" onclick="deleteMyOrder('${esc(m.id)}')">🗑️ Нест кардани фармоиш аз таърих</button>`:""}
+   ${map(o)}
+  </div>`;
+ }).join(""):"";
+}
+
+function deleteMyOrder(id){
+ const o=live[id];
+ if(!o?.completed)return alert("Фармоиш танҳо баъди анҷом ёфтан нест карда мешавад");
+ mine=mine.filter(x=>x.id!==id);
+ try{localStorage.ninichaOrders=JSON.stringify(mine)}catch(e){}
+ delete live[id];
+ render();
+ alert("Фармоиш аз таърихи шумо нест шуд ✓");
+}
+
+async function buyerArrived(id){
+ const o=live[id];
+ if(!o?.courierArrived)return alert("Аввал доставщик бояд «Расид»-ро пахш кунад");
+ if(o.buyerArrived)return;
+ try{
+  await db.collection("orders").doc(id).update({
+   buyerArrived:true,
+   buyerArrivedTime:Date.now()
+  });
+  alert("Расидан тасдиқ шуд ✓ Фурӯшанда фармоишро мебинад.");
+ }catch(x){fail(x)}
+}
+
+function sendMoney(sum){
+ navigator.clipboard?.writeText(payPhone()).catch(()=>{});
+ alert("Рақам "+payPhone()+" нусха шуд. Барномаи бонки худро кушоед, пул фиристед ва чекро сабт кунед.");
+}
+
+const verdict=o=>o?.check==="ok"?"✅ Чек дуруст, фармоиш қабул шуд":o?.check==="bad"?"❌ Чек нодуруст аст":o?.check==="new"?"⏳ Чек санҷида мешавад":"";
+
+async function resend(input,id){
+ if(!input.files[0])return;
+ try{
+  await db.collection("orders").doc(id).update({proof:await shrink(input.files[0],1100),check:"new"});
+  alert("Чеки нав фиристода шуд ✓");
+ }catch(x){fail(x)}
+}
+
+async function setCheck(id,v){
+ try{await db.collection("orders").doc(id).update({check:v});alert("Ба харидор фиристода шуд ✓")}
+ catch(x){fail(x)}
+}
+
+// ХАРИТАИ ХАРИДОР ВА ДОСТАВЩИК
+function map(o){
+ if(!o)return "";
+
+ const buyer=o.buyerLat!=null&&o.buyerLng!=null;
+ const courier=o.courierLat!=null&&o.courierLng!=null;
+
+ if(!buyer&&!courier)return "<p>📍 Ҷойгиршавӣ ҳоло дастрас нест.</p>";
+
+ const id="map_"+String(o.id).replace(/[^a-zA-Z0-9_-]/g,"");
+ const coords=[];
+ if(buyer)coords.push([+o.buyerLat,+o.buyerLng]);
+ if(courier)coords.push([+o.courierLat,+o.courierLng]);
+
+ setTimeout(()=>{
+  const el=document.getElementById(id);
+  if(!el||!window.L)return;
+
+  if(orderMaps[id]){
+   orderMaps[id].remove();
+   delete orderMaps[id];
+  }
+
+  const m=L.map(el);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+   attribution:"© OpenStreetMap",
+   maxZoom:19
+  }).addTo(m);
+
+  if(buyer){
+   L.marker([+o.buyerLat,+o.buyerLng])
+    .addTo(m).bindPopup("🏠 Ҷойи харидор");
+  }
+
+  if(courier){
+   L.marker([+o.courierLat,+o.courierLng])
+    .addTo(m).bindPopup("🚚 Ҷойи доставщик");
+  }
+
+  if(buyer&&courier){
+   L.polyline([
+    [+o.courierLat,+o.courierLng],
+    [+o.buyerLat,+o.buyerLng]
+   ]).addTo(m);
+  }
+
+  if(coords.length===1)m.setView(coords[0],16);
+  else m.fitBounds(coords,{padding:[35,35]});
+
+  orderMaps[id]=m;
+ },150);
+
+ return `<div class="card">
+ <h3>📍 Ҷойгиршавӣ дар харита</h3>
+ <p>🏠 Харидор: ${buyer?"Ёфт шуд ✓":"Ҳоло нест"}</p>
+ <p>🚚 Доставщик: ${courier?"Ёфт шуд ✓":"Ҳоло нест"}</p>
+ <div id="${id}" style="width:100%;height:300px;border-radius:18px;z-index:1"></div>
+ <p><a href="https://www.openstreetmap.org/?mlat=${coords[0][0]}&mlon=${coords[0][1]}#map=16/${coords[0][0]}/${coords[0][1]}" target="_blank" rel="noopener">Дар харитаи калон кушодан</a></p>
+ </div>`;
+}
+
+function checkout(){
+ if(!cart.length){
+  $("#app").innerHTML=hi("Сабад холӣ аст. Аз «Либосҳо» интихоб кунед")+myCard()+`<div id="mine">${myOrders()}</div>`;
+  return;
+ }
+
+ $("#app").innerHTML=`<div class="card">
+ ${cart.map((i,n)=>lines([i])+`<button onclick="cart.splice(${n},1);render()">Хориҷ кардан</button>`).join("")}
+ <h2>Ҳамагӣ: ${total(cart)} сомонӣ</h2></div>
+ ${myCard()}
+ <form class="card" id="f">
+ <label>Пардохт<select name="pay" id="pay"><option value="cash">Нақд</option><option value="card">Корт</option></select></label>
+ <div id="cardbox" hidden>
+ <label>Корти бонк<select name="bank">${opts(BANKS)}</select></label>
+ <p>Маблағ: <b>${total(cart)} сомонӣ</b><br>Рақам: <b>${esc(payPhone())}</b>${payName()?" — "+esc(payName()):""}</p>
+ <button type="button" class="main" onclick="sendMoney(${total(cart)})">💸 Фиристодани пул</button>
+ <p><label>Сурати чек (ҳатмӣ)<input name="proof" type="file" accept="image/*"></label></p>
+ </div>
+ <button class="main" id="go">Фиристодани фармоиш</button>
+ </form>
+ <div id="mine">${myOrders()}</div>`;
+
+ $("#pay").onchange=e=>{
+  const c=e.target.value==="card";
+  $("#cardbox").hidden=!c;
+  $("[name=proof]").required=c;
+  $("#go").textContent=c?"🧾 Фиристодани чек":"Фиристодани фармоиш";
+ };
+ $("#f").onsubmit=send;
+}
+
+async function send(e){
+ e.preventDefault();
+ const f=e.target,b=$("#go");
+ b.disabled=true;b.textContent="Фиристода истодааст…";
+
+ try{
+  const d={...me,...Object.fromEntries(new FormData(f))};
+  delete d.proof;
+  if(d.pay==="cash")delete d.bank;
+  d.proof=d.pay==="card"?await shrink(f.proof.files[0],1100):"";
+  d.items=cart;
+  d.total=total(cart);
+  d.time=Date.now();
+
+  // Ҷойи харидор аз GPS гирифта мешавад
+  const home=await getGPS();
+  d.buyerLat=home.lat;
+  d.buyerLng=home.lng;
+  d.buyerLocTime=Date.now();
+
+  if(JSON.stringify(d).length>950000)throw Error("Фармоиш хеле калон аст");
+
+  const ref=await api.add("orders",d);
+  const m={id:ref.id,time:d.time,total:d.total,items:cart.map(({photo,...i})=>i)};
+  mine.unshift(m);
+
+  try{localStorage.ninichaOrders=JSON.stringify(mine)}catch(e){}
+  watch(m);
+  cart=[];
+  render();
+  $("#app").innerHTML=hi("Раҳмат! Фармоиш қабул шуд ✓ Фурӯшанда бо шумо тамос мегирад");
+ }catch(x){
+  alert("Фиристода нашуд: "+x.message);
+  b.disabled=false;
+  b.textContent="Фиристодани фармоиш";
+ }
+}
+
+document.querySelector("nav").onclick=e=>{
+ const b=e.target.closest("button");
+ if(b){tab=b.dataset.t;openId=null;editMe=false;render()}
+};
+
+const refresh=()=>{
+ const m=$("#mine");
+ if(tab==="cart"&&m)m.innerHTML=myOrders();
+ if(tab==="shop"&&document.activeElement?.id==="q")return drawList();
+ if(document.activeElement?.name!=="place"&&!(tab==="cart"&&$("#f")))render();
+};
+
+if(window.firebase&&firebase.firestore){
+ firebase.initializeApp(firebaseConfig);
+ db=firebase.firestore();
+ role="buyer";
+ render();
+ db.collection("products").onSnapshot(s=>{
+  products=snap(s);
+  refresh();
+ },fail);
+ mine.forEach(watch);
+}else{
+ $("#app").textContent="Firebase бор нашуд. Интернетро санҷед ва саҳифаро аз нав кушоед.";
+}
+</script>
+</body>
+</html>
